@@ -72,13 +72,6 @@ $uName    = userName();
         </li>
 
         <li class="nav-item">
-          <a href="<?= url('mundial2026') ?>"
-             class="nav-link nav-mundial <?= $currentPage === 'mundial2026' ? 'active-mundial' : '' ?>">
-            <i class="fas fa-trophy me-1"></i> Mundial 2026
-          </a>
-        </li>
-
-        <li class="nav-item">
           <a href="<?= url('donaciones') ?>" class="nav-link <?= $currentPage === 'donaciones' ? 'active' : '' ?>">
             <i class="fas fa-coffee me-1"></i> Donaciones
           </a>
