@@ -252,7 +252,7 @@ $pageTitle = $seoTitle;
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-<script>window.BASE_URL = '<?= BASE_URL ?>';</script>
+<script>window.BASE_URL = '<?= BASE_URL ?>'; window.LOGO_FOLDER = '<?= logoFolder() ?>';</script>
 
 <?php
 // Login, eu_pendiente y la vista simplificada de Smart TV se muestran sin navbar/footer

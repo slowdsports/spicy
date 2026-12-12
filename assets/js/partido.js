@@ -7,7 +7,7 @@
  * FotMob (1-3s).
  */
 function ppTeamLogo(id) {
-  const folder = 'fm'; // único proveedor en uso — ver includes/config.php logoFolder()
+  const folder = window.LOGO_FOLDER || 'fm'; // proveedor activo — ver includes/config.php logoFolder()
   return `assets/img/equipos/${folder}/${id}.png`;
 }
 

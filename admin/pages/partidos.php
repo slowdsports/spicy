@@ -6,6 +6,9 @@
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
+// Proveedor activo (FotMob o Sofascore) para el panel de importación
+$prov = dataProviderInfo();
+
 // Migración: extra_min — minutos extra que el admin agrega a la ventana "en
 // vivo" de un partido puntual (prórroga, retrasos), para que no se marque
 // "Finalizó" mientras todavía se está jugando. Mismo patrón self-healing que
@@ -381,18 +384,19 @@ try {
     <div class="card p-3">
 
         <div class="mb-2 fw-bold">
-            Importar partidos desde FotMob
+            Importar partidos desde <?= $prov['nombre'] ?>
         </div>
 
         <div class="mb-2" style="opacity:.8;font-size:.9em;">
-            Escribe el ID de la liga en FotMob (lo ves en la URL, ej.
-            <code>fotmob.com/leagues/<b>77</b>/overview/world-cup</code> → 77).
+            Escribe el ID de la liga en <?= $prov['nombre'] ?> (lo ves en la URL, ej.
+            <code><?= $prov['ejemploUrl'] ?></code> → <?= $prov['ejemploId'] ?>).
+            El proveedor se cambia en <a href="<?= BASE_URL ?>admin/?p=config">Configuración</a>.
         </div>
 
         <div class="d-flex gap-2">
 
             <input type="number" id="fotmob-liga-id" class="form-control"
-                style="width:auto" placeholder="ID de liga en FotMob, ej. 77">
+                style="width:auto" placeholder="ID de liga en <?= $prov['nombre'] ?>, ej. <?= $prov['ejemploId'] ?>">
 
             <button class="btn-sofa"
                 id="btn-importar-partidos"
@@ -566,7 +570,7 @@ function mostrarImportarPartidos() {
     panel.style.display = 'block';
 
     // Pre-llenar con la liga activa en el filtro — el id ya ES el id real
-    // de FotMob (sin offset, único proveedor en uso).
+    // del proveedor activo (sin offset).
     const ligaActiva = Number(document.getElementById('filtro-liga').value);
     if (ligaActiva) {
         document.getElementById('fotmob-liga-id').value = ligaActiva;
@@ -578,7 +582,7 @@ function importarPartidos() {
     const ligaId = document.getElementById('fotmob-liga-id').value;
 
     if (!ligaId) {
-        alert('Escribe el ID de la liga en FotMob primero.');
+        alert('Escribe el ID de la liga en <?= $prov['nombre'] ?> primero.');
         return;
     }
 
@@ -586,12 +590,12 @@ function importarPartidos() {
     btn.disabled = true;
     btn.innerHTML = 'Importando...';
 
-    fetch(`<?= BASE_URL ?>admin/fotmob.php?filtrarLiga=${ligaId}`)
+    fetch(`<?= BASE_URL . $prov['importador'] ?>?filtrarLiga=${encodeURIComponent(ligaId)}`)
     .then(r => r.text())
     .then(t => {
         const box = document.getElementById('sofa-partidos-resultado');
         box.style.display = 'block';
-        box.innerHTML = t;
+        box.textContent = t; // texto plano: trae nombres de liga del proveedor externo
         if (t.startsWith('✓')) generarJSON('partidos');
         setTimeout(()=>location.reload(),1200);
     })

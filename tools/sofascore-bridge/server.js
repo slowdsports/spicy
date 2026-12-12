@@ -16,18 +16,19 @@ const ALLOWED_HOST_SUFFIX = '.sofascore.com';
 let context;
 
 async function initBrowser() {
+    // channel 'chromium' = headless "nuevo" (Chromium completo): el headless
+    // shell por defecto recibe 403 "challenge" de Sofascore — ver fetch.js.
     const browser = await chromium.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+        channel: 'chromium',
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled'],
     });
     // Render free tier puede matar el proceso de Chromium por memoria; si el
     // browser se desconecta, la próxima request a /fetch vuelve a lanzarlo
     // (ver getContext) en vez de dejar el bridge muerto hasta el próximo deploy.
     browser.on('disconnected', () => { context = null; });
 
-    context = await browser.newContext({
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    });
+    context = await browser.newContext({ locale: 'es-ES' });
 
     // Visita al home una sola vez al arrancar: deja la sesión/cookies del
     // contexto "calentadas" como las de un usuario real. Como el contexto se

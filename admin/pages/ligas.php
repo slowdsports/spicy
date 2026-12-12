@@ -1,8 +1,11 @@
 <?php
 /**
  * Admin - Ligas
- * Lista las ligas importadas desde FotMob. CRUD + botón de importación.
+ * Lista las ligas importadas desde el proveedor activo (FotMob o Sofascore,
+ * ver dataProvider()). CRUD + botón de importación.
  */
+
+$prov = dataProviderInfo();
 
 try {
     $conn   = getDBConnection();
@@ -24,9 +27,9 @@ try {
       <i class="fas fa-file-export"></i> Actualizar JSON
     </button>
 
-    <!-- Importar desde FotMob -->
+    <!-- Importar desde el proveedor activo -->
     <button class="btn-sofa" onclick="mostrarImportarLiga()">
-      <i class="fas fa-cloud-download-alt"></i> Importar vía FotMob
+      <i class="fas fa-cloud-download-alt"></i> Importar vía <?= $prov['nombre'] ?>
     </button>
 
     <!-- Crear manualmente -->
@@ -36,24 +39,25 @@ try {
   </div>
 </div>
 
-<!-- Panel de importación FotMob -->
+<!-- Panel de importación (proveedor activo) -->
 <div id="panel-sofa-liga" style="display:none; margin-bottom:1.25rem;">
   <div style="background:var(--bg-card); border:1px solid rgba(34,197,94,0.3); border-radius:14px; padding:1.25rem;">
     <p style="font-size:0.82rem; font-weight:700; color:#22c55e; margin:0 0 0.75rem;">
       <i class="fas fa-cloud-download-alt me-1"></i>
-      Importar partidos desde FotMob
+      Importar partidos desde <?= $prov['nombre'] ?>
     </p>
     <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 1rem;">
-      Introduce el ID de la liga en FotMob (lo ves en la URL, ej.
-      <code>fotmob.com/leagues/<b>77</b>/overview/world-cup</code> → 77). Los partidos, equipos e imágenes se importarán automáticamente.
-      <a href="https://www.fotmob.com" target="_blank" style="color:var(--accent);">¿Cómo encontrar el ID?</a>
+      Introduce el ID de la liga en <?= $prov['nombre'] ?> (lo ves en la URL, ej.
+      <code><?= $prov['ejemploUrl'] ?></code> → <?= $prov['ejemploId'] ?>). Los partidos, equipos e imágenes se importarán automáticamente.
+      <a href="<?= $prov['web'] ?>" target="_blank" style="color:var(--accent);">¿Cómo encontrar el ID?</a>
+      El proveedor se cambia en <a href="<?= BASE_URL ?>admin/?p=config" style="color:var(--accent);">Configuración</a>.
     </p>
     <div class="d-flex gap-2 flex-wrap align-items-end">
       <div>
-        <label style="font-size:0.75rem; font-weight:600; color:var(--text-secondary); display:block; margin-bottom:4px;">ID de liga FotMob</label>
+        <label style="font-size:0.75rem; font-weight:600; color:var(--text-secondary); display:block; margin-bottom:4px;">ID de liga <?= $prov['nombre'] ?></label>
         <input type="number" id="sofa-liga-id" class="form-control"
                style="background:var(--bg-input); border:1px solid var(--border); color:var(--text-primary); border-radius:10px; width:160px;"
-               placeholder="Ej: 77">
+               placeholder="Ej: <?= $prov['ejemploId'] ?>">
       </div>
       <button class="btn-sofa" onclick="importarLiga()" id="btn-importar-liga">
         <i class="fas fa-play"></i> Importar
@@ -85,7 +89,7 @@ try {
     <tbody>
       <?php if (empty($ligas)): ?>
         <tr><td colspan="8">
-          <div class="admin-empty"><i class="fas fa-trophy"></i><p>No hay ligas. Importa una desde FotMob.</p></div>
+          <div class="admin-empty"><i class="fas fa-trophy"></i><p>No hay ligas. Importa una desde <?= $prov['nombre'] ?>.</p></div>
         </td></tr>
       <?php else: ?>
         <?php foreach ($ligas as $l): ?>
@@ -93,7 +97,7 @@ try {
           <td style="font-family:'Space Mono',monospace; font-size:0.75rem; color:var(--text-muted);"><?= $l['id'] ?></td>
           <td>
             <?php
-            // sofa.php las guarda en assets/img/ligas/sf/, fotmob.php en assets/img/ligas/fm/
+            // sofa.php las guarda en assets/img/ligas/sf/, fotmob.php en assets/img/ligas/fm/ (logoFolder = proveedor activo)
             $imgPath = BASE_URL . 'assets/img/ligas/' . logoFolder($l['id']) . "/{$l['id']}.png";
             ?>
             <img src="<?= $imgPath ?>" alt="" class="table-logo"
@@ -179,7 +183,7 @@ function mostrarImportarLiga() {
   document.getElementById('sofa-liga-id').focus();
 }
 
-// Llama a fotmob.php pasando el ID de la liga
+// Llama al importador del proveedor activo (fotmob.php o sofa.php) con el ID de la liga
 function importarLiga() {
   const ligaId = document.getElementById('sofa-liga-id').value.trim();
   if (!ligaId) { adminToast('Introduce un ID de liga válido.', 'error'); return; }
@@ -191,8 +195,7 @@ function importarLiga() {
   const res = document.getElementById('sofa-resultado');
   res.style.display = 'none';
 
-  // Llamada al fotmob.php del admin con el ID de liga
-  fetch(`<?= BASE_URL ?>admin/fotmob.php?filtrarLiga=${ligaId}`)
+  fetch(`<?= BASE_URL . $prov['importador'] ?>?filtrarLiga=${encodeURIComponent(ligaId)}`)
     .then(r => r.text())
     .then(text => {
       res.style.display = 'block';

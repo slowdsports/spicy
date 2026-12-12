@@ -1,9 +1,13 @@
 <?php
 /**
- * StreamHub Admin - Importador de Sofascore (CORREGIDO)
+ * StreamHub Admin - Importador de Sofascore
  *
  * Uso:
- * admin/sofa.php?filtrarLiga=17
+ * admin/sofa.php?filtrarLiga=17   (ID de torneo en Sofascore, ej. sofascore.com/.../premier-league/17)
+ *
+ * Solo se usa cuando el proveedor activo es Sofascore (Configuración →
+ * proveedor_datos, ver dataProvider() en includes/config.php). Los IDs se
+ * guardan tal cual los da Sofascore, sin offset, igual que fotmob.php.
  */
 
 require_once __DIR__ . '/../includes/config.php';
@@ -16,6 +20,20 @@ if (!isLoggedIn() || !isAdmin()) {
     http_response_code(403);
     exit('Sin permisos.');
 }
+
+// Cada llamada al bridge abre un Chromium (5-15 s) y luego se bajan ~60 logos:
+// los 30 s por defecto de PHP no alcanzan.
+set_time_limit(180);
+
+// Mismo tope que fotmob.php — solo los próximos que se van a transmitir pronto.
+const MAX_PARTIDOS_IMPORT = 30;
+
+// La SPA de Sofascore pide sus datos a www.sofascore.com/api/v1 (mismo
+// origen). api.sofascore.com responde 403 "Forbidden" incluso desde el bridge,
+// y api.sofascore.app también para las imágenes — el CDN de imágenes es
+// img.sofascore.com, que sí responde a un curl simple.
+const SOFA_API = 'https://www.sofascore.com/api/v1';
+const SOFA_IMG = 'https://img.sofascore.com/api/v1';
 
 /* ─────────────────────────────────────────────
    Liga recibida
@@ -149,8 +167,19 @@ function downloadFile(string $url, string $dest): void
 {
     if (file_exists($dest)) return;
 
-    $bin = @file_get_contents($url);
-    if ($bin) {
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 15,
+        CURLOPT_USERAGENT      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    ]);
+    $bin  = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    // Solo guardar si es una imagen de verdad: guardar un 403/HTML dejaría un
+    // .png roto que file_exists() nunca volvería a reintentar.
+    if ($bin && $code === 200) {
         @file_put_contents($dest, $bin);
     }
 }
@@ -233,13 +262,11 @@ $fuentesValidas = array_flip(array_column(
     'id'
 ));
 
-$agregados = 0;
-$ligaNombreGlobal = '';
 
 /* ─────────────────────────────────────────────
    Temporada
 ───────────────────────────────────────────── */
-$seasonData = sofaFetch("https://api.sofascore.com/api/v1/unique-tournament/{$apiLeague}/seasons");
+$seasonData = sofaFetch(SOFA_API . "/unique-tournament/{$apiLeague}/seasons");
 
 if (!$seasonData || empty($seasonData['seasons'])) {
     $motivo = $sofaLastError !== '' ? $sofaLastError : 'la liga no tiene temporadas registradas en Sofascore';
@@ -249,16 +276,16 @@ if (!$seasonData || empty($seasonData['seasons'])) {
 $seasonId = (int)$seasonData['seasons'][0]['id'];
 
 /* ─────────────────────────────────────────────
-   Próximos partidos
+   Próximos partidos (si no hay, los últimos jugados)
 ───────────────────────────────────────────── */
-$eventsData = sofaFetch(
-    "https://api.sofascore.com/api/v1/unique-tournament/{$apiLeague}/season/{$seasonId}/events/next/0"
-);
+$eventsData = sofaFetch(SOFA_API . "/unique-tournament/{$apiLeague}/season/{$seasonId}/events/next/0");
 
 if (!$eventsData || empty($eventsData['events'])) {
-    $eventsData = sofaFetch(
-        "https://api.sofascore.com/api/v1/unique-tournament/{$apiLeague}/season/{$seasonId}/events/last/0"
-    );
+    $eventsData = sofaFetch(SOFA_API . "/unique-tournament/{$apiLeague}/season/{$seasonId}/events/last/0");
+    // events/last viene del más viejo al más nuevo: los más recientes primero
+    if (!empty($eventsData['events'])) {
+        $eventsData['events'] = array_reverse($eventsData['events']);
+    }
 }
 
 if (!$eventsData || empty($eventsData['events'])) {
@@ -266,184 +293,129 @@ if (!$eventsData || empty($eventsData['events'])) {
     exit("No hay partidos ({$motivo}).");
 }
 
+$eventos = array_slice($eventsData['events'], 0, MAX_PARTIDOS_IMPORT);
+
+/* ─────────────────────────────────────────────
+   País + liga (iguales para todos los eventos de un torneo)
+───────────────────────────────────────────── */
+$ut          = $eventos[0]['tournament']['uniqueTournament'] ?? [];
+$ligaId      = (int)($ut['id'] ?? $apiLeague);
+// uniqueTournament.name y no tournament.name: en copas/fases de grupos
+// tournament.name es el de la fase ("Champions League, Group A").
+$ligaName    = $ut['name'] ?? ($eventos[0]['tournament']['name'] ?? '');
+$ligaSlug    = $ut['slug'] ?? '';
+$countryCode = $ut['category']['slug'] ?? 'international';
+$countryName = $ut['category']['name'] ?? 'International';
+$sport       = $ut['category']['sport']['slug'] ?? 'football';
+
+$stmt = $conn->prepare("INSERT IGNORE INTO paises (paisCodigo, paisNombre) VALUES (?, ?)");
+$stmt->bind_param("ss", $countryCode, $countryName);
+$stmt->execute();
+$stmt->close();
+
+// UPSERT (igual que fotmob.php): si hay una liga con el mismo ID que vino de
+// otro proveedor, se sobreescribe con los datos reales de Sofascore.
+$stmt = $conn->prepare("
+    INSERT INTO ligas (id, ligaNombre, ligaImg, ligaPais, tipo, season)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE ligaNombre=VALUES(ligaNombre), ligaImg=VALUES(ligaImg), ligaPais=VALUES(ligaPais), tipo=VALUES(tipo), season=VALUES(season)
+");
+$stmt->bind_param("issssi", $ligaId, $ligaName, $ligaSlug, $countryCode, $sport, $seasonId);
+$stmt->execute();
+$stmt->close();
+
+downloadFile(SOFA_IMG . "/unique-tournament/{$ligaId}/image",      $ligaImgDir . $ligaId . ".png");
+downloadFile(SOFA_IMG . "/unique-tournament/{$ligaId}/image/dark", $ligaDarkDir . $ligaId . ".png");
+
 /* ─────────────────────────────────────────────
    Procesar eventos
 ───────────────────────────────────────────── */
 date_default_timezone_set('America/Tegucigalpa');
 
-foreach ($eventsData['events'] as $event) {
+$agregados = 0;
 
-    /* País */
-    $countryCode = $event['tournament']['uniqueTournament']['category']['slug'] ?? 'international';
-    $countryName = $event['tournament']['uniqueTournament']['category']['name'] ?? 'International';
+$stmtEquipo = $conn->prepare("
+    INSERT INTO equipos (id, nombre, logo, pais)
+    VALUES (?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE nombre=VALUES(nombre), logo=VALUES(logo), pais=VALUES(pais)
+");
+$stmtExiste = $conn->prepare("SELECT id FROM partidos WHERE id=?");
+$stmtPartido = $conn->prepare("
+    INSERT INTO partidos (
+        id, local, visitante, liga, fecha_hora, tipo,
+        starp, vix,
+        canal1, canal2, canal3, canal4, canal5, canal6, canal7
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+");
 
-    $stmt = $conn->prepare("
-        INSERT IGNORE INTO paises (paisCodigo, paisNombre)
-        VALUES (?, ?)
-    ");
-    $stmt->bind_param("ss", $countryCode, $countryName);
-    $stmt->execute();
-    $stmt->close();
+foreach ($eventos as $event) {
 
-    /* Liga */
-    $ligaId   = (int)$event['tournament']['uniqueTournament']['id'];
-    $ligaName = $event['tournament']['name'] ?? '';
-    $ligaSlug = $event['tournament']['slug'] ?? '';
-    $sport    = $event['tournament']['uniqueTournament']['category']['sport']['slug'] ?? 'football';
+    $gameId = (int)($event['id'] ?? 0);
+    $homeId = (int)($event['homeTeam']['id'] ?? 0);
+    $awayId = (int)($event['awayTeam']['id'] ?? 0);
+    $ts     = (int)($event['startTimestamp'] ?? 0);
 
-    $ligaNombreGlobal = $ligaName;
+    if (!$gameId || !$homeId || !$awayId || !$ts) continue;
 
-    $stmt = $conn->prepare("SELECT id FROM ligas WHERE id=?");
-    $stmt->bind_param("i", $ligaId);
-    $stmt->execute();
-    $existeLiga = $stmt->get_result()->num_rows > 0;
-    $stmt->close();
+    /* Equipos */
+    foreach ([
+        [$homeId, $event['homeTeam']['name'] ?? ''],
+        [$awayId, $event['awayTeam']['name'] ?? ''],
+    ] as [$tId, $tName]) {
+        $logo = "assets/img/equipos/sf/{$tId}.png";
+        $stmtEquipo->bind_param("isss", $tId, $tName, $logo, $countryCode);
+        $stmtEquipo->execute();
 
-    if (!$existeLiga) {
-
-        $stmt = $conn->prepare("
-            INSERT INTO ligas
-            (id, ligaNombre, ligaImg, ligaPais, tipo, season)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ");
-        $stmt->bind_param(
-            "issssi",
-            $ligaId,
-            $ligaName,
-            $ligaSlug,
-            $countryCode,
-            $sport,
-            $seasonId
-        );
-        $stmt->execute();
-        $stmt->close();
+        downloadFile(SOFA_IMG . "/team/{$tId}/image", $equipoImgDir . $tId . ".png");
     }
-
-    downloadFile(
-        "https://api.sofascore.app/api/v1/unique-tournament/{$ligaId}/image",
-        $ligaImgDir . $ligaId . ".png"
-    );
-
-    downloadFile(
-        "https://api.sofascore.app/api/v1/unique-tournament/{$ligaId}/image/dark",
-        $ligaDarkDir . $ligaId . ".png"
-    );
-
-    /* Equipo local */
-    $homeId   = (int)$event['homeTeam']['id'];
-    $homeName = $event['homeTeam']['name'] ?? '';
-
-    $stmt = $conn->prepare("SELECT id FROM equipos WHERE id=?");
-    $stmt->bind_param("i", $homeId);
-    $stmt->execute();
-    $homeExiste = $stmt->get_result()->num_rows > 0;
-    $stmt->close();
-
-    if (!$homeExiste) {
-        $logo = "assets/img/equipos/sf/{$homeId}.png";
-
-        $stmt = $conn->prepare("
-            INSERT INTO equipos (id, nombre, logo, pais)
-            VALUES (?, ?, ?, ?)
-        ");
-        $stmt->bind_param("isss", $homeId, $homeName, $logo, $countryCode);
-        $stmt->execute();
-        $stmt->close();
-    }
-
-    downloadFile(
-        "https://api.sofascore.app/api/v1/team/{$homeId}/image",
-        $equipoImgDir . $homeId . ".png"
-    );
-
-    /* Equipo visitante */
-    $awayId   = (int)$event['awayTeam']['id'];
-    $awayName = $event['awayTeam']['name'] ?? '';
-
-    $stmt = $conn->prepare("SELECT id FROM equipos WHERE id=?");
-    $stmt->bind_param("i", $awayId);
-    $stmt->execute();
-    $awayExiste = $stmt->get_result()->num_rows > 0;
-    $stmt->close();
-
-    if (!$awayExiste) {
-        $logo = "assets/img/equipos/sf/{$awayId}.png";
-
-        $stmt = $conn->prepare("
-            INSERT INTO equipos (id, nombre, logo, pais)
-            VALUES (?, ?, ?, ?)
-        ");
-        $stmt->bind_param("isss", $awayId, $awayName, $logo, $countryCode);
-        $stmt->execute();
-        $stmt->close();
-    }
-
-    downloadFile(
-        "https://api.sofascore.app/api/v1/team/{$awayId}/image",
-        $equipoImgDir . $awayId . ".png"
-    );
 
     /* Partido */
-    $gameId = (int)$event['id'];
+    $stmtExiste->bind_param("i", $gameId);
+    $stmtExiste->execute();
+    if ($stmtExiste->get_result()->num_rows > 0) continue;
 
-    $stmt = $conn->prepare("SELECT id FROM partidos WHERE id=?");
-    $stmt->bind_param("i", $gameId);
-    $stmt->execute();
-    $existePartido = $stmt->get_result()->num_rows > 0;
-    $stmt->close();
+    $fecha   = date('Y-m-d H:i:s', $ts);
+    $canales = asignarCanalesDefecto($ligaId, $sport);
 
-    if (!$existePartido) {
-
-        $fecha = date('Y-m-d H:i:s', $event['startTimestamp']);
-
-        $canales = asignarCanalesDefecto($ligaId, $sport);
-
-        // Nullificar cualquier canal cuyo ID no exista en fuentes
-        foreach ($canales as &$v) {
-            if ($v !== null && !isset($fuentesValidas[$v])) $v = null;
-        }
-        unset($v);
-
-        $stmt = $conn->prepare("
-            INSERT INTO partidos (
-                id, local, visitante, liga, fecha_hora, tipo,
-                starp, vix,
-                canal1, canal2, canal3, canal4, canal5, canal6, canal7
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ");
-
-        $stmt->bind_param(
-            "iiiissiiiiiiiii",
-            $gameId,
-            $homeId,
-            $awayId,
-            $ligaId,
-            $fecha,
-            $sport,
-            $canales['starp'],
-            $canales['vix'],
-            $canales['canal1'],
-            $canales['canal2'],
-            $canales['canal3'],
-            $canales['canal4'],
-            $canales['canal5'],
-            $canales['canal6'],
-            $canales['canal7']
-        );
-
-        $stmt->execute();
-        $stmt->close();
-
-        $agregados++;
+    // Nullificar cualquier canal cuyo ID no exista en fuentes
+    foreach ($canales as &$v) {
+        if ($v !== null && !isset($fuentesValidas[$v])) $v = null;
     }
+    unset($v);
+
+    $stmtPartido->bind_param(
+        "iiiissiiiiiiiii",
+        $gameId,
+        $homeId,
+        $awayId,
+        $ligaId,
+        $fecha,
+        $sport,
+        $canales['starp'],
+        $canales['vix'],
+        $canales['canal1'],
+        $canales['canal2'],
+        $canales['canal3'],
+        $canales['canal4'],
+        $canales['canal5'],
+        $canales['canal6'],
+        $canales['canal7']
+    );
+    $stmtPartido->execute();
+
+    $agregados++;
 }
+
+$stmtEquipo->close();
+$stmtExiste->close();
+$stmtPartido->close();
 
 /* ─────────────────────────────────────────────
    Resultado
 ───────────────────────────────────────────── */
 if ($agregados > 0) {
-    echo "✓ Se agregaron {$agregados} partidos de {$ligaNombreGlobal}.";
+    echo "✓ Se agregaron {$agregados} partidos de {$ligaName} (Sofascore).";
 } else {
     echo "No se agregaron partidos nuevos.";
 }

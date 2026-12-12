@@ -12,10 +12,10 @@
 $_env = file_exists(__DIR__ . '/.env.php') ? (require __DIR__ . '/.env.php') : [];
 
 define('DB_HOST', $_env['DB_HOST'] ?? 'localhost');
-define('DB_USER', $_env['DB_USER'] ?? 'root');
-define('DB_PASS', $_env['DB_PASS'] ?? '');
+define('DB_USER', $_env['DB_USER'] ?? 'streamhub');
+define('DB_PASS', $_env['DB_PASS'] ?? 'OF0wh^]#kK9C+U1W');
 define('DB_NAME', $_env['DB_NAME'] ?? 'streamhub');
-define('BASE_URL', $_env['BASE_URL'] ?? '/spicy/');
+define('BASE_URL', $_env['BASE_URL'] ?? '/');
 define('SITE_URL', $_env['SITE_URL'] ?? 'http://localhost');
 
 // Bridge Playwright para admin/sofa.php (ver tools/sofascore-bridge) — vacío
@@ -91,12 +91,33 @@ function get(string $key, string $default = ''): string {
 }
 
 /**
- * Carpeta de logos (ligas/equipos). FotMob es el único proveedor en uso
- * (Sofascore quedó descartado por su bloqueo anti-bot — ver admin/sofa.php);
- * queda como función por si en algún momento hay más de un proveedor otra vez.
+ * Proveedor de datos de partidos activo: 'fotmob' (por defecto) o 'sofascore'.
+ * Se elige en el admin (Configuración → proveedor_datos) y se lee del caché
+ * data/config.json. Decide qué importador usa el admin (admin/fotmob.php o
+ * admin/sofa.php), de qué carpeta salen los logos, y si el marcador en vivo /
+ * datos extendidos (api/live_score.php, api/partido_extra.php — solo FotMob)
+ * están disponibles.
+ *
+ * Los IDs de liga/equipo/partido se guardan sin offset, así que los de un
+ * proveedor no tienen sentido en el otro: al cambiar de proveedor hay que
+ * volver a importar las ligas.
  */
-function logoFolder($id): string {
-    return 'fm';
+function dataProvider(): string {
+    return (siteConfig()['proveedor_datos'] ?? '') === 'sofascore' ? 'sofascore' : 'fotmob';
+}
+
+/** Datos para los paneles de importación del admin (nombre, script, ejemplo de ID). */
+function dataProviderInfo(): array {
+    return dataProvider() === 'sofascore'
+        ? ['nombre' => 'Sofascore', 'importador' => 'admin/sofa.php', 'web' => 'https://www.sofascore.com',
+           'ejemploUrl' => 'sofascore.com/football/tournament/england/premier-league/<b>17</b>', 'ejemploId' => 17]
+        : ['nombre' => 'FotMob', 'importador' => 'admin/fotmob.php', 'web' => 'https://www.fotmob.com',
+           'ejemploUrl' => 'fotmob.com/leagues/<b>77</b>/overview/world-cup', 'ejemploId' => 77];
+}
+
+/** Carpeta de logos (ligas/equipos) del proveedor activo: 'sf' o 'fm'. */
+function logoFolder($id = null): string {
+    return dataProvider() === 'sofascore' ? 'sf' : 'fm';
 }
 
 // ============================================================

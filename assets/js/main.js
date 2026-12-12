@@ -82,7 +82,9 @@ function getTeamLogoPath(logo) {
   if (value.startsWith('http://') || value.startsWith('https://') || value.startsWith('/')) {
     return value;
   }
-  return `assets/img/equipos/fm/${encodeURIComponent(value)}.png`;
+  // LOGO_FOLDER lo define index.php según el proveedor activo (logoFolder())
+  const folder = window.LOGO_FOLDER || 'fm';
+  return `assets/img/equipos/${folder}/${encodeURIComponent(value)}.png`;
 }
 
 function updateCountdown(el) {

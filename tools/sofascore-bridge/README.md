@@ -23,9 +23,19 @@ indistinguible de un usuario real.
 cd tools/sofascore-bridge
 npm install
 npx playwright install chromium
-node fetch.js "https://api.sofascore.com/api/v1/unique-tournament/17/seasons"   # prueba suelta
+node fetch.js "https://www.sofascore.com/api/v1/unique-tournament/17/seasons"   # prueba suelta
 node server.js                                                                   # levanta el server HTTP en :4321
 ```
+
+Notas (verificado dic. 2026):
+
+- Usa `www.sofascore.com/api/v1/...` (lo que pide la propia web).
+  `api.sofascore.com` responde `403 Forbidden` incluso desde el navegador.
+- Chromium se lanza con `channel: 'chromium'` (headless "nuevo", Chromium
+  completo). El headless shell por defecto de Playwright recibe siempre
+  `403 "challenge"`.
+- Las imágenes se bajan sin bridge desde `img.sofascore.com` (`api.sofascore.app`
+  da 403).
 
 ## Deploy en Render (plan free)
 

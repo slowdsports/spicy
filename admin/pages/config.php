@@ -17,6 +17,7 @@ try {
     $descripcionesDefault = [
         'telegram_canal'   => 'Usuario del canal de Telegram (sin @), ej: teledeportes1',
         'telegram_post_id' => 'Número del mensaje a mostrar (el número al final del link del post de Telegram)',
+        'proveedor_datos'  => 'De dónde se importan ligas/partidos y se sacan los logos. Los IDs no son compatibles entre proveedores: al cambiar, reimporta las ligas. El marcador en vivo y las estadísticas del partido solo funcionan con FotMob.',
     ];
 
     // Guardar cambios si hay POST
@@ -55,6 +56,7 @@ $grupos = [
     'Zona horaria'=> ['timezone', 'sofascore_timezone'],
     'Limits'      => ['max_fuentes_canal'],
     'Telegram'    => ['telegram_canal', 'telegram_post_id'],
+    'Datos de partidos' => ['proveedor_datos'],
 ];
 
 // Indexar configs por clave para fácil acceso
@@ -92,7 +94,7 @@ $cfgMap = array_column($configs, null, 'clave');
           <?php foreach ($claves as $clave):
             $cfg = $cfgMap[$clave] ?? ['clave' => $clave, 'valor' => '', 'descripcion' => ''];
             $val = $cfg['valor'] ?? '';
-            $desc = $cfg['descripcion'] ?? '';
+            $desc = $cfg['descripcion'] ?: ($descripcionesDefault[$clave] ?? '');
           ?>
           <div>
             <label style="font-size:0.75rem; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px; letter-spacing:0.3px;">
@@ -114,6 +116,14 @@ $cfgMap = array_column($configs, null, 'clave');
                       style="background:var(--bg-input); border:1px solid var(--border); border-radius:10px; padding:0.45rem 0.75rem; color:var(--text-primary); font-size:0.85rem; width:100%;">
                 <option value="0" <?= $val == '0' ? 'selected' : '' ?>>No / Desactivado</option>
                 <option value="1" <?= $val == '1' ? 'selected' : '' ?>>Sí / Activado</option>
+              </select>
+
+            <?php elseif ($clave === 'proveedor_datos'): ?>
+              <!-- Proveedor de datos de partidos -->
+              <select name="config[<?= $clave ?>]"
+                      style="background:var(--bg-input); border:1px solid var(--border); border-radius:10px; padding:0.45rem 0.75rem; color:var(--text-primary); font-size:0.85rem; width:100%;">
+                <option value="fotmob"    <?= $val !== 'sofascore' ? 'selected' : '' ?>>FotMob</option>
+                <option value="sofascore" <?= $val === 'sofascore' ? 'selected' : '' ?>>Sofascore</option>
               </select>
 
             <?php else: ?>

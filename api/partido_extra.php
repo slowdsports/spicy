@@ -95,6 +95,11 @@ function downloadPlayerImage(?int $playerId): ?string {
     return null;
 }
 
+// Solo FotMob — ver el mismo chequeo en api/live_score.php.
+if (dataProvider() !== 'fotmob') {
+    respond(['ok' => false, 'error' => 'datos extendidos no disponibles con el proveedor actual']);
+}
+
 $partidoId = (int)($_GET['id'] ?? 0);
 $ligaId    = (int)($_GET['liga'] ?? 0);
 

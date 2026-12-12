@@ -12,11 +12,17 @@ async function main() {
         process.exit(1);
     }
 
-    const browser = await chromium.launch({ headless: true });
+    // channel 'chromium' = modo headless "nuevo" (Chromium completo). El
+    // headless shell por defecto de Playwright recibe 403 "challenge" de
+    // Sofascore siempre. Tampoco se fuerza un userAgent: un UA de otra versión
+    // de Chrome no coincide con los client hints (sec-ch-ua) y delata al bot.
+    const browser = await chromium.launch({
+        headless: true,
+        channel: 'chromium',
+        args: ['--disable-blink-features=AutomationControlled'],
+    });
     try {
-        const context = await browser.newContext({
-            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        });
+        const context = await browser.newContext({ locale: 'es-ES' });
         const page = await context.newPage();
 
         // fetchJsonViaPage navega la home primero (deja la sesión "calentada"

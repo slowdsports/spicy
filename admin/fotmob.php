@@ -5,11 +5,12 @@
  * Uso:
  * admin/fotmob.php?filtrarLiga=77   (ID de liga en FotMob, ej. fotmob.com/leagues/77/...)
  *
- * Los IDs se guardan tal cual los da FotMob, sin offset — FotMob es el único
- * proveedor en uso (Sofascore quedó descartado por su bloqueo anti-bot). Si
- * quedara algún equipo huérfano de una importación vieja de Sofascore con el
- * mismo ID numérico, el UPSERT de más abajo lo sobreescribe con los datos
- * reales de FotMob en vez de dejarlo con el nombre/logo viejo.
+ * Se usa cuando el proveedor activo es FotMob (Configuración → proveedor_datos,
+ * ver dataProvider(); la alternativa es admin/sofa.php). Los IDs se guardan
+ * tal cual los da FotMob, sin offset. Si quedara algún equipo de una
+ * importación de Sofascore con el mismo ID numérico, el UPSERT de más abajo lo
+ * sobreescribe con los datos reales de FotMob en vez de dejarlo con el
+ * nombre/logo viejo.
  */
 
 require_once __DIR__ . '/../includes/config.php';

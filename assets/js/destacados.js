@@ -90,7 +90,7 @@
     var v = String(logo).trim();
     if (!v) return '';
     if (v.startsWith('http://') || v.startsWith('https://') || v.startsWith('/')) return v;
-    return BASE + 'assets/img/equipos/fm/' + encodeURIComponent(v) + '.png';
+    return BASE + 'assets/img/equipos/' + (window.LOGO_FOLDER || 'fm') + '/' + encodeURIComponent(v) + '.png';
   }
 
   function buildTimeLabel(m) {

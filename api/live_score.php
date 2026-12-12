@@ -24,6 +24,12 @@ function respond(array $data, int $httpCode = 200): never {
     exit;
 }
 
+// Solo FotMob: con Sofascore como proveedor el id es de Sofascore y pedirlo a
+// FotMob devolvería el marcador de otro partido que comparta número.
+if (dataProvider() !== 'fotmob') {
+    respond(['ok' => false, 'error' => 'marcador en vivo no disponible con el proveedor actual']);
+}
+
 $fotmobMatchId = (int)($_GET['id'] ?? 0);
 
 if (!$fotmobMatchId) {
